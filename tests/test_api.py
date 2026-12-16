@@ -40,7 +40,7 @@ class PlatformTests(unittest.TestCase):
   for k in ['quote','records','invoiced','paid','deposit','payments','customer','price']:self.assertNotIn(k,s)
   self.act('payment',{'amount':1,'ref':'ATTEMPT'},403);self.act('record',{'kind':'employees'},403)
   self.assertEqual(self.client.get('/api/users').status_code,403)
-  self.act('output',{'qty':1});self.assertEqual(self.state()['welded'],31)
+  self.act('output',{'qty':1});self.assertEqual(self.state()['folded'],31)
  def test_role_specific_mutations(self):
   self.login('Sales');self.act('output',{'qty':1},403);self.act('quote',{'qty':55,'price':'250.25','cost':'8000'});self.act('quote-request');self.act('approve-quote',expected=403)
   self.login('Management');self.act('approve-quote');self.assertEqual(self.state()['quote']['status'],'Approved to send')
@@ -51,7 +51,7 @@ class PlatformTests(unittest.TestCase):
  def test_operation_sequence_and_quantity_validation(self):
   self.act('output',{'qty':21},400);self.act('output',{'qty':-1},400);self.act('output',{'qty':True},400);self.act('output',{'qty':'NaN'},400)
   self.act('operation',{'operation':'finish','qty':1},400);self.act('output',{'qty':4});self.act('operation',{'operation':'assemble','qty':4},400)
-  self.assertEqual(self.state()['welded'],34)
+  self.assertEqual(self.state()['folded'],34)
  def test_pause_prevents_output(self):
   self.act('toggle-running');self.act('output',{'qty':1},400);self.act('toggle-running');self.act('output',{'qty':1})
  def test_inspection_measurements_and_hold(self):
@@ -62,7 +62,7 @@ class PlatformTests(unittest.TestCase):
   self.act('stock',{'movement':'issue','qty':1},400);self.act('stock',{'movement':'receive','qty':20});self.act('stock',{'movement':'receive','qty':1},400)
   self.act('stock',{'movement':'issue','qty':13},400);self.act('stock',{'movement':'issue','qty':12});self.assertEqual(self.state()['steel'],8)
  def test_optimistic_concurrency(self):
-  old=self.state()['version'];self.act('output',{'qty':1});self.act('output',{'qty':1},409,version=old);self.assertEqual(self.state()['welded'],31)
+  old=self.state()['version'];self.act('output',{'qty':1});self.act('output',{'qty':1},409,version=old);self.assertEqual(self.state()['folded'],31)
  def test_receipt_values(self):
   for amount in ['0','-1','1.001','NaN','Infinity','4000']:self.act('payment',{'amount':amount,'ref':'R1'},400)
   self.act('payment',{'amount':1,'ref':'DEP-0088'},400)
@@ -75,7 +75,7 @@ class PlatformTests(unittest.TestCase):
   r=self.client.post('/api/orders',json={'customer':'Second customer','qty':5,'price':'100','acceptance':'PO-CUSTOMER-02'},headers={'X-CSRF-Token':self.csrf});self.assertEqual(r.status_code,200,r.text)
   self.order=r.json()['id'];self.assertEqual(self.state()['ordered'],5);self.act('output',{'qty':1},400)
   self.act('release-order',{'note':'Approved drawing and ready material','verified':True});self.act('output',{'qty':5});self.act('output',{'qty':1},400)
-  self.order='SO-1048';self.assertEqual(self.state()['welded'],30)
+  self.order='SO-1048';self.assertEqual(self.state()['folded'],30)
  def test_technical_change_preserves_current_work(self):
   self.act('change',{'revision':'C','reason':'Customer requested cutout'});self.act('approve-change',{'id':0});self.assertTrue(self.state()['technicalReleased']);self.assertEqual(self.state()['changes'][0]['status'],'Reviewed / implementation pending')
  def test_users_and_disable(self):
@@ -92,7 +92,7 @@ class PlatformTests(unittest.TestCase):
   self.act('output',{'qty':2});r=self.client.get('/api/backup');self.assertEqual(r.status_code,200)
   path=Path(TEST_DATA.name)/'restore.sqlite3';path.write_bytes(r.content)
   with sqlite3.connect(path) as c:s=json.loads(c.execute('SELECT data FROM state WHERE id=1').fetchone()[0])
-  self.assertEqual(s['orders']['SO-1048']['welded'],32);self.assertTrue(any(a['action']=='output' for a in self.client.get('/api/audit').json()['audit']))
+  self.assertEqual(s['orders']['SO-1048']['folded'],32);self.assertTrue(any(a['action']=='output' for a in self.client.get('/api/audit').json()['audit']))
  def test_default_blocks_embedding(self):
   with patch.dict(os.environ,{'ELECTRA_FRAME_ANCESTORS':"'none'"}):
    r=self.client.get('/');self.assertEqual(r.headers['x-frame-options'],'DENY');self.assertIn("frame-ancestors 'none'",r.headers['content-security-policy'])

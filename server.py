@@ -50,6 +50,12 @@ def init():
    seed=initial_store();c.execute('INSERT INTO state VALUES(1,0,?)',(json.dumps(seed),))
  with conn() as c:
   previous=json.loads(c.execute('SELECT data FROM state WHERE id=1').fetchone()['data'])
+  # Upgrade legacy operation counters without changing completed quantities or audit history.
+  for order in previous.get('orders', {'single':previous}).values():
+   if 'welded' in order:order.setdefault('folded',order.pop('welded'))
+  for job in previous.get('shared',previous).get('schedule',[]):
+   if job.get('centre') in ('Welding','Forming'):job['centre']='Folding'
+  c.execute('UPDATE state SET data=? WHERE id=1',(json.dumps(previous),))
   if 'orders' not in previous:
    migrated=initial_store();migrated['orders']['SO-1048'].update({k:v for k,v in previous.items() if k not in SHARED+['records','version']});migrated['records']=previous['records'];migrated['shared'].update({k:previous[k] for k in SHARED});migrated['version']=previous['version'];c.execute('UPDATE state SET data=? WHERE id=1',(json.dumps(migrated),))
  os.chmod(DB,0o600)
@@ -119,12 +125,12 @@ def apply(s,action,d,user):
  elif action=='output':
   if not s.get('technicalReleased',True):raise ValueError('Engineering must release this order first.')
   if not s['running']:raise ValueError('Resume the operation before recording output.')
-  n=positive_int(d.get('qty'),'Good units',s['ordered']-s['welded']);s['welded']+=n;detail=f'{n} good units recorded in welding'
+  n=positive_int(d.get('qty'),'Good units',s['ordered']-s['folded']);s['folded']+=n;detail=f'{n} good units recorded in folding'
  elif action=='operation':
   op=d.get('operation')
   if not s.get('technicalReleased',True):raise ValueError('Engineering must release this order first.')
   if op not in ('finish','assemble'):raise ValueError('Invalid operation.')
-  source,target=('welded','finished') if op=='finish' else ('finished','assembled')
+  source,target=('folded','finished') if op=='finish' else ('finished','assembled')
   n=positive_int(d.get('qty'),'Completed quantity',s[source]-s[target]);s[target]+=n;detail=f'{n} units completed in {op}'
  elif action in ('inspect','inspect-held'):
   ready=s['held'] if action=='inspect-held' else s['assembled']-s['released']-s['held'];n=positive_int(d.get('qty'),'Inspected quantity',ready)
@@ -166,7 +172,7 @@ def apply(s,action,d,user):
  elif action=='publish':s['published']=True;detail='Schedule published'
  elif action=='schedule':
   job=text(d,'job','Job reference',80);centre=text(d,'centre','Work centre',80);start=text(d,'start','Start time',5)
-  if centre not in ['Cutting','Forming','Welding','Finishing','Assembly']:raise ValueError('Invalid work centre.')
+  if centre not in ['Cutting','Folding','Finishing','Assembly']:raise ValueError('Invalid work centre.')
   if not re.fullmatch(r'([01]\d|2[0-3]):[0-5]\d',start):raise ValueError('Invalid start time.')
   s['schedule'].append({'job':job,'centre':centre,'start':start});s['published']=False;detail='Job assignment added'
  elif action=='service-machine':
@@ -201,7 +207,7 @@ def apply(s,action,d,user):
 def filtered(s,role):
  v=copy.deepcopy(s)
  if role=='HR':return {'version':v['version'],'records':{k:r for k,r in v['records'].items() if k in ['tasks','employees']},'events':[]}
- if role=='Operator':return {k:v[k] for k in ['version','welded','finished','running','ordered','orderRef','technicalReleased']}
+ if role=='Operator':return {k:v[k] for k in ['version','folded','finished','running','ordered','orderRef','technicalReleased']}
  v['records']={k:r for k,r in v['records'].items() if role in RECORD_ROLES[k]}
  if role not in ['Management','Sales']:v.pop('quote',None)
  if role not in ['Management','Finance']:
@@ -351,7 +357,7 @@ async def orders_create(request:Request):
   c.execute('BEGIN IMMEDIATE');root=store(c);n=1049
   while 'SO-'+str(n) in root['orders']:n+=1
   ref='SO-'+str(n);s=copy.deepcopy(root['orders']['SO-1048'])
-  for key in ['welded','finished','assembled','released','held','delivered','invoiced','paid','deposit']:s[key]=0
+  for key in ['folded','finished','assembled','released','held','delivered','invoiced','paid','deposit']:s[key]=0
   s.update(orderRef=ref,customer=customer,due=due or 'Not set',ordered=qty,price=price,acceptance=acceptance,technicalReleased=False,running=True,events=[],payments=[],changes=[],quote={'qty':qty,'price':price/100,'cost':0,'status':'Draft'})
   root['orders'][ref]=s;root['version']+=1;c.execute('UPDATE state SET version=?,data=? WHERE id=1',(root['version'],json.dumps(root)))
   c.execute('INSERT INTO audit(at,user_id,action,detail) VALUES(?,?,?,?)',(now(),u['id'],'order-created',ref+' / '+customer))

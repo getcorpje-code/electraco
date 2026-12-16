@@ -105,7 +105,7 @@
     "steps": [
       "Select a permitted job and read its drawing and work instructions. A new unreleased order cannot record output.",
       "Pause or resume the operation. Record completed good units; the application rejects excess or invalid quantities.",
-      "Report machine, material or drawing problems to the shift lead. Completed welding quantities become available to finishing."
+      "Report machine, material or drawing problems to the shift lead. Completed folding quantities become available to finishing."
     ],
     "result": "A focused work surface with no customer prices, invoices, HR records or company sidebar. Server responses are filtered by role."
   },

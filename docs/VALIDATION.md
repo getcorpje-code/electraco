@@ -1,7 +1,7 @@
 # Validation record
 
 - 22 API checks passed using an isolated temporary SQLite database.
-- A browser journey created a separate five-unit order, verified manufacturing release, rejected excess output, completed welding/finishing/assembly, released inspection, dispatched all units, issued the invoice and allocated its full payment.
+- A browser journey created a separate five-unit order, verified manufacturing release, rejected excess output, completed folding/finishing/assembly, released inspection, dispatched all units, issued the invoice and allocated its full payment.
 - Reload persistence, direct-route operator restrictions and escaped customer input passed.
 - 20 desktop workspaces were captured with no horizontal page overflow at 1440 px.
 - Order detail, production planning and operator views passed horizontal-overflow checks at 390 px.
