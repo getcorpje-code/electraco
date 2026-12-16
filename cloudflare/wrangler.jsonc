@@ -1,0 +1,8 @@
+{
+  "name": "electraco",
+  "main": "dist/index.js",
+  "compatibility_date": "2026-01-01",
+  "workers_dev": true,
+  "d1_databases": [{"binding":"DB","database_name":"electraco-db","database_id":"SET_BY_DEPLOY_SCRIPT","migrations_dir":"drizzle"}],
+  "r2_buckets": [{"binding":"BUCKET","bucket_name":"electraco-documents"}]
+}

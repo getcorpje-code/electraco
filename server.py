@@ -39,12 +39,13 @@ def initial_store():
 def init():
  with conn() as c:
   c.executescript('''PRAGMA journal_mode=WAL;
- CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,username TEXT UNIQUE COLLATE NOCASE NOT NULL,name TEXT NOT NULL,role TEXT NOT NULL,salt TEXT NOT NULL,password TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1);
+ CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,username TEXT UNIQUE COLLATE NOCASE NOT NULL,name TEXT NOT NULL,role TEXT NOT NULL,salt TEXT NOT NULL,password TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,account_type TEXT NOT NULL DEFAULT 'employee');
  CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),csrf TEXT NOT NULL,expires REAL NOT NULL);
  CREATE TABLE IF NOT EXISTS state(id INTEGER PRIMARY KEY CHECK(id=1),version INTEGER NOT NULL,data TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,at TEXT NOT NULL,user_id TEXT,action TEXT NOT NULL,detail TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS documents(id TEXT PRIMARY KEY,name TEXT NOT NULL,mime TEXT NOT NULL,path TEXT NOT NULL,order_ref TEXT NOT NULL,created_at TEXT NOT NULL,created_by TEXT NOT NULL);
  ''')
+  if 'account_type' not in [r[1] for r in c.execute('PRAGMA table_info(users)')]:c.execute("ALTER TABLE users ADD COLUMN account_type TEXT NOT NULL DEFAULT 'employee'")
   if not c.execute('SELECT 1 FROM state WHERE id=1').fetchone():
    seed=initial_store();c.execute('INSERT INTO state VALUES(1,0,?)',(json.dumps(seed),))
  with conn() as c:
@@ -53,13 +54,13 @@ def init():
    migrated=initial_store();migrated['orders']['SO-1048'].update({k:v for k,v in previous.items() if k not in SHARED+['records','version']});migrated['records']=previous['records'];migrated['shared'].update({k:previous[k] for k in SHARED});migrated['version']=previous['version'];c.execute('UPDATE state SET data=? WHERE id=1',(json.dumps(migrated),))
  os.chmod(DB,0o600)
 def password_hash(password,salt):return hashlib.pbkdf2_hmac('sha256',password.encode(),bytes.fromhex(salt),310000).hex()
-def create_user(c,username,name,role,password):
+def create_user(c,username,name,role,password,account_type=None):
  if not re.fullmatch(r'[A-Za-z0-9_.-]{3,64}',username):raise ValueError('Username must be 3–64 letters, numbers, dots, dashes or underscores.')
  if role not in ROLES:raise ValueError('Invalid role.')
  if not name.strip() or len(name)>120:raise ValueError('Display name is required and must be under 120 characters.')
- if len(password)<12 or len(password)>256:raise ValueError('Password must be 12–256 characters.')
+ if len(password)<5 or len(password)>256:raise ValueError('Password must be 5–256 characters.')
  salt=secrets.token_hex(16)
- try:c.execute('INSERT INTO users VALUES(?,?,?,?,?,?,1)',(secrets.token_hex(16),username,name,role,salt,password_hash(password,salt)))
+ try:c.execute('INSERT INTO users(id,username,name,role,salt,password,active,account_type) VALUES(?,?,?,?,?,?,1,?)',(secrets.token_hex(16),username,name,role,salt,password_hash(password,salt),account_type or ('superadmin' if role=='Management' else 'employee')))
  except sqlite3.IntegrityError:raise ValueError('Username already exists.')
 def bootstrap(path):
  init()
@@ -232,7 +233,10 @@ async def headers(request,call_next):
   origin=request.headers.get('origin')
   if origin:
    from urllib.parse import urlparse
-   if urlparse(origin).netloc!=request.headers.get('host'):return JSONResponse({'error':'Cross-origin writes are not allowed.'},status_code=403)
+   trusted={str(request.base_url).rstrip('/')}
+   public_origin=os.environ.get('ELECTRA_PUBLIC_ORIGIN','').rstrip('/')
+   if public_origin:trusted.add(public_origin)
+   if origin not in trusted:return JSONResponse({'error':'Cross-origin writes are not allowed.'},status_code=403)
  try:response=await call_next(request)
  except Exception:raise
  ancestors=frame_ancestors()
@@ -256,7 +260,7 @@ def auth(request,write=False):
  if not r or not r['active'] or r['expires']<time.time():raise HTTPException(401,'Session expired; sign in again.')
  if write and not hmac.compare_digest(request.headers.get('X-CSRF-Token',''),r['csrf']):raise HTTPException(403,'Invalid request token. Reload and try again.')
  return dict(r)
-def public_user(u):return {k:u[k] for k in ['id','username','name','role']}
+def public_user(u):return {k:u[k] for k in ['id','username','name','role','account_type']}
 def store(c):return json.loads(c.execute('SELECT data FROM state WHERE id=1').fetchone()['data'])
 def get_state(c,ref='SO-1048'):
  root=store(c)
@@ -313,11 +317,11 @@ async def actions(request:Request):
 @app.post('/api/users')
 async def users_create(request:Request):
  u=auth(request,True)
- if u['role']!='Management':raise HTTPException(403,'Management access required.')
+ if u['account_type']!='superadmin':raise HTTPException(403,'Super Admin access required.')
  d=await body(request)
  try:
   with conn() as c:
-   create_user(c,str(d.get('username','')),str(d.get('name','')),d.get('role'),str(d.get('password','')))
+   create_user(c,str(d.get('username','')),str(d.get('name','')),d.get('role'),str(d.get('password','')),'admin' if d.get('role')=='Management' else 'employee')
    c.execute('INSERT INTO audit(at,user_id,action,detail) VALUES(?,?,?,?)',(now(),u['id'],'user-created','Created account '+str(d.get('username'))))
  except ValueError as e:raise HTTPException(400,str(e))
  return {'ok':True}
@@ -356,14 +360,14 @@ async def orders_create(request:Request):
 @app.get('/api/users')
 def user_list(request:Request):
  u=auth(request)
- if u['role']!='Management':raise HTTPException(403,'Management access required.')
- with conn() as c:rows=c.execute('SELECT id,username,name,role,active FROM users ORDER BY username').fetchall()
+ if u['account_type']!='superadmin':raise HTTPException(403,'Super Admin access required.')
+ with conn() as c:rows=c.execute('SELECT id,username,name,role,account_type,active FROM users ORDER BY username').fetchall()
  return {'users':[dict(r) for r in rows]}
 @app.post('/api/password')
 async def password_change(request:Request):
  u=auth(request,True);d=await body(request);old=str(d.get('current',''));new=str(d.get('password',''))
  if not hmac.compare_digest(password_hash(old,u['salt']),u['password']):raise HTTPException(400,'Current password is incorrect.')
- if not 12<=len(new)<=256:raise HTTPException(400,'New password must contain 12–256 characters.')
+ if not 5<=len(new)<=256:raise HTTPException(400,'New password must contain 5–256 characters.')
  salt=secrets.token_hex(16)
  with conn() as c:
   c.execute('UPDATE users SET salt=?,password=? WHERE id=?',(salt,password_hash(new,salt),u['id']));c.execute('DELETE FROM sessions WHERE user_id=?',(u['id'],))
@@ -371,7 +375,7 @@ async def password_change(request:Request):
 @app.post('/api/users/status')
 async def user_status(request:Request):
  u=auth(request,True)
- if u['role']!='Management':raise HTTPException(403,'Management access required.')
+ if u['account_type']!='superadmin':raise HTTPException(403,'Super Admin access required.')
  d=await body(request)
  if d.get('id')==u['id']:raise HTTPException(400,'You cannot disable your own account.')
  if not isinstance(d.get('active'),bool):raise HTTPException(400,'Active must be true or false.')

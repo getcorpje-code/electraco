@@ -1,0 +1,11 @@
+CREATE TABLE IF NOT EXISTS operation_store(id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL, data TEXT NOT NULL);
+--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,username TEXT NOT NULL UNIQUE COLLATE NOCASE,name TEXT NOT NULL,role TEXT NOT NULL,account_type TEXT NOT NULL DEFAULT 'employee',salt TEXT NOT NULL,password TEXT NOT NULL,iterations INTEGER NOT NULL DEFAULT 100000,active INTEGER NOT NULL DEFAULT 1);
+--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),csrf TEXT NOT NULL,expires INTEGER NOT NULL);
+--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS auth_attempts(key TEXT PRIMARY KEY,failures INTEGER NOT NULL,window_start INTEGER NOT NULL);
+--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT,at TEXT NOT NULL,user_id TEXT NOT NULL,action TEXT NOT NULL,detail TEXT NOT NULL);
+--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS documents(id TEXT PRIMARY KEY,name TEXT NOT NULL,mime TEXT NOT NULL,object_key TEXT NOT NULL,order_ref TEXT NOT NULL,created_at TEXT NOT NULL,created_by TEXT NOT NULL);

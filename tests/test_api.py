@@ -104,6 +104,10 @@ class PlatformTests(unittest.TestCase):
  def test_partitioned_preview_session_cookie(self):
   with patch.dict(os.environ,{'ELECTRA_COOKIE_SAMESITE':'none','ELECTRA_PARTITIONED_COOKIE':'1'}):
    r=self.client.post('/api/login',json={'username':'management','password':PASS});self.assertEqual(r.status_code,200);cookie=r.headers['set-cookie'];self.assertIn('SameSite=none',cookie);self.assertIn('Secure',cookie);self.assertIn('HttpOnly',cookie);self.assertIn('Partitioned',cookie)
+ def test_explicit_reverse_proxy_origin(self):
+  with patch.dict(os.environ,{'ELECTRA_PUBLIC_ORIGIN':'https://company.example'}):
+   r=self.client.post('/api/login',json={'username':'management','password':PASS},headers={'Origin':'https://company.example'});self.assertEqual(r.status_code,200)
+   r=self.client.post('/api/login',json={'username':'management','password':PASS},headers={'Origin':'https://different.example'});self.assertEqual(r.status_code,403)
  def test_bad_json(self):
   r=self.client.post('/api/actions',content='not-json',headers={'X-CSRF-Token':self.csrf,'Content-Type':'application/json'});self.assertEqual(r.status_code,400)
 if __name__=='__main__':unittest.main()

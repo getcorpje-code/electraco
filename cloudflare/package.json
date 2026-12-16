@@ -1,0 +1,1 @@
+{"name":"electraco-cloudflare","private":true,"type":"module","scripts":{"build":"python tools/build.py","test":"node tests/worker.test.mjs","deploy":"node tools/deploy.mjs"}}

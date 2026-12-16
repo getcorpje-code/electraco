@@ -1,0 +1,16 @@
+name: Cloudflare Worker checks
+on: [push, pull_request]
+jobs:
+  worker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: node cloudflare/tests/worker.test.mjs
+      - run: python cloudflare/tools/build.py
+      - run: node --check cloudflare/dist/index.js
