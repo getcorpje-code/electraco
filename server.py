@@ -45,7 +45,9 @@ def init():
  CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,at TEXT NOT NULL,user_id TEXT,action TEXT NOT NULL,detail TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS documents(id TEXT PRIMARY KEY,name TEXT NOT NULL,mime TEXT NOT NULL,path TEXT NOT NULL,order_ref TEXT NOT NULL,created_at TEXT NOT NULL,created_by TEXT NOT NULL);
  ''')
-  if 'account_type' not in [r[1] for r in c.execute('PRAGMA table_info(users)')]:c.execute("ALTER TABLE users ADD COLUMN account_type TEXT NOT NULL DEFAULT 'employee'")
+  if 'account_type' not in [r[1] for r in c.execute('PRAGMA table_info(users)')]:
+   c.execute("ALTER TABLE users ADD COLUMN account_type TEXT NOT NULL DEFAULT 'employee'")
+   c.execute("UPDATE users SET account_type='superadmin' WHERE username='admin' AND role='Management'")
   if not c.execute('SELECT 1 FROM state WHERE id=1').fetchone():
    seed=initial_store();c.execute('INSERT INTO state VALUES(1,0,?)',(json.dumps(seed),))
  with conn() as c:

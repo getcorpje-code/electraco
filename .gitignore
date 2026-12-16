@@ -10,3 +10,6 @@ __pycache__/
 node_modules/
 test-results/
 .DS_Store
+
+.wrangler/
+wheels/

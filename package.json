@@ -3,6 +3,14 @@
   "private": true,
   "version": "0.2.0",
   "description": "Electra manufacturing operations platform",
-  "scripts": {"test:browser": "node tests/browser.cjs"},
-  "devDependencies": {"playwright": "^1.58.2"}
+  "scripts": {
+    "test:browser": "node tests/browser.cjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.58.2",
+    "wrangler": "4.173.1"
+  },
+  "dependencies": {
+    "@cloudflare/containers": "0.3.7"
+  }
 }

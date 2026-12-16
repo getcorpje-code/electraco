@@ -1,6 +1,8 @@
 # Electraco
 
-**Direct Cloudflare deployment:** use the [Cloudflare Worker package](cloudflare/README.md). It uses ordinary company accounts, D1 and R2, and does not require ChatGPT sign-in or ChatGPT-managed hosting. A direct Cloudflare account connection is required to publish it.
+**Getcorp deployment** uses the [container release guide](CLOUDFLARE.md) and root Wrangler configuration.
+
+**Alternative D1 deployment** — use the [Cloudflare Worker package](cloudflare/README.md). It uses ordinary company accounts, D1 and R2, and does not require ChatGPT sign-in or ChatGPT-managed hosting. A direct Cloudflare account connection is required to publish it.
 
 A working operational ERP pilot for Electra Industries, using the reviewed V0.2 industrial interface. Python/FastAPI, SQLite, and a standalone browser UI. Seed records are illustrative.
 

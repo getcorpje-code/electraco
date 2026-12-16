@@ -1,12 +1,12 @@
 [
   {
     "id": "overview",
-    "title": "Company overview",
+    "title": "Dashboard",
     "role": "Management",
     "steps": [
       "Review the selected order, outstanding balance and current exceptions. Use the order selector to change context.",
       "Open the order or relevant department from an exception. Review the source record rather than relying on a headline number.",
-      "Export the order report when a reconciled quantity and receivables snapshot is needed."
+      "Choose View reports to export order quantities and receivables."
     ],
     "result": "Management sees linked operating data and decisions; no invented company-wide trend is presented as live."
   },
