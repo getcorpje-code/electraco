@@ -69,3 +69,7 @@ Use an HTTPS reverse proxy for a network deployment and set `ELECTRA_SECURE_COOK
 ## Rebuild the interface and guide
 
 Edit `ui/app.js`, `ui/styles.css` and `ui/drawing.svg`, then run `python tools/build_ui.py`. To regenerate the PDF, install the development Python dependencies and DejaVu Sans fonts, run the browser captures into `test-results/designs`, then run `python tools/build_guide.py`. The build needs no external design service.
+
+## Cloud preview compatibility
+
+For the authenticated ChatGPT preview container, run `sh tools/run_cloud_preview.sh`. This allows the trusted preview frame and configures partitioned HTTPS session cookies. Ordinary direct-access hosting keeps frame blocking enabled by default. See the architecture guide for the exact policy and Cloudflare deployment requirements.

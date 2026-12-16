@@ -1,4 +1,5 @@
 import os,tempfile,unittest,json,sys,sqlite3
+from unittest.mock import patch
 from pathlib import Path
 TEST_DATA=tempfile.TemporaryDirectory();os.environ['ELECTRA_DATA_DIR']=TEST_DATA.name
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
@@ -92,6 +93,17 @@ class PlatformTests(unittest.TestCase):
   path=Path(TEST_DATA.name)/'restore.sqlite3';path.write_bytes(r.content)
   with sqlite3.connect(path) as c:s=json.loads(c.execute('SELECT data FROM state WHERE id=1').fetchone()[0])
   self.assertEqual(s['orders']['SO-1048']['welded'],32);self.assertTrue(any(a['action']=='output' for a in self.client.get('/api/audit').json()['audit']))
+ def test_default_blocks_embedding(self):
+  with patch.dict(os.environ,{'ELECTRA_FRAME_ANCESTORS':"'none'"}):
+   r=self.client.get('/');self.assertEqual(r.headers['x-frame-options'],'DENY');self.assertIn("frame-ancestors 'none'",r.headers['content-security-policy'])
+ def test_preview_allows_only_configured_ancestors(self):
+  with patch.dict(os.environ,{'ELECTRA_FRAME_ANCESTORS':"'self' https://chatgpt.com https://*.chatgpt.site"}):
+   r=self.client.get('/');self.assertNotIn('x-frame-options',r.headers);self.assertIn("frame-ancestors 'self' https://chatgpt.com https://*.chatgpt.site;",r.headers['content-security-policy'])
+  with patch.dict(os.environ,{'ELECTRA_FRAME_ANCESTORS':"https://example.test; script-src *"}):
+   r=self.client.get('/');self.assertEqual(r.headers['x-frame-options'],'DENY')
+ def test_partitioned_preview_session_cookie(self):
+  with patch.dict(os.environ,{'ELECTRA_COOKIE_SAMESITE':'none','ELECTRA_PARTITIONED_COOKIE':'1'}):
+   r=self.client.post('/api/login',json={'username':'management','password':PASS});self.assertEqual(r.status_code,200);cookie=r.headers['set-cookie'];self.assertIn('SameSite=none',cookie);self.assertIn('Secure',cookie);self.assertIn('HttpOnly',cookie);self.assertIn('Partitioned',cookie)
  def test_bad_json(self):
   r=self.client.post('/api/actions',content='not-json',headers={'X-CSRF-Token':self.csrf,'Content-Type':'application/json'});self.assertEqual(r.status_code,400)
 if __name__=='__main__':unittest.main()

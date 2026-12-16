@@ -210,6 +210,19 @@ def filtered(s,role):
  v['events']=[e for e in v['events'] if e['kind'] in allowed_events]
  return v
 
+def frame_ancestors():
+ configured=os.environ.get('ELECTRA_FRAME_ANCESTORS',"'none'").split()
+ if not configured:return "'none'"
+ for origin in configured:
+  if origin in ("'self'","'none'"):continue
+  if not re.fullmatch(r'https://(?:\*\.)?[A-Za-z0-9.-]+(?::[0-9]+)?',origin) and not re.fullmatch(r'http://(?:localhost|127\.0\.0\.1):[0-9]+',origin):return "'none'"
+ if "'none'" in configured:return "'none'"
+ return ' '.join(configured)
+def cookie_settings():
+ same_site=os.environ.get('ELECTRA_COOKIE_SAMESITE','strict').lower()
+ if same_site not in ('strict','lax','none'):same_site='strict'
+ secure=same_site=='none' or os.environ.get('ELECTRA_SECURE_COOKIE')=='1'
+ return same_site,secure
 app=FastAPI(docs_url=None,redoc_url=None);failures={}
 @app.exception_handler(HTTPException)
 async def http_error(request,exc):return JSONResponse({'error':exc.detail},status_code=exc.status_code)
@@ -222,7 +235,10 @@ async def headers(request,call_next):
    if urlparse(origin).netloc!=request.headers.get('host'):return JSONResponse({'error':'Cross-origin writes are not allowed.'},status_code=403)
  try:response=await call_next(request)
  except Exception:raise
- response.headers.update({'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
+ ancestors=frame_ancestors()
+ response.headers.update({'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','Content-Security-Policy':"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; frame-ancestors "+ancestors+"; base-uri 'none'; form-action 'self'"})
+ if ancestors=="'none'":response.headers['X-Frame-Options']='DENY'
+ elif ancestors=="'self'":response.headers['X-Frame-Options']='SAMEORIGIN'
  if request.url.path.startswith('/api'):response.headers['Cache-Control']='no-store'
  return response
 async def body(request):
@@ -262,12 +278,17 @@ async def login(request:Request):
   failures.pop(key,None);token=secrets.token_urlsafe(40);csrf=secrets.token_urlsafe(32)
   c.execute('DELETE FROM sessions WHERE expires<?',(time.time(),));c.execute('INSERT INTO sessions VALUES(?,?,?,?)',(hashlib.sha256(token.encode()).hexdigest(),u['id'],csrf,time.time()+8*3600))
   c.execute('INSERT INTO audit(at,user_id,action,detail) VALUES(?,?,?,?)',(now(),u['id'],'login','Successful sign-in'))
- r=JSONResponse({'user':public_user(u),'csrf':csrf});r.set_cookie('electra_session',token,httponly=True,secure=os.environ.get('ELECTRA_SECURE_COOKIE')=='1',samesite='strict',max_age=8*3600,path='/');return r
+ same_site,secure=cookie_settings()
+ r=JSONResponse({'user':public_user(u),'csrf':csrf});r.set_cookie('electra_session',token,httponly=True,secure=secure,samesite=same_site,max_age=8*3600,path='/')
+ if same_site=='none' and os.environ.get('ELECTRA_PARTITIONED_COOKIE')=='1':r.headers['set-cookie']+='; Partitioned'
+ return r
 @app.post('/api/logout')
 def logout(request:Request):
  auth(request,True)
  with conn() as c:c.execute('DELETE FROM sessions WHERE token_hash=?',(hashlib.sha256(request.cookies['electra_session'].encode()).hexdigest(),))
- r=JSONResponse({'ok':True});r.delete_cookie('electra_session');return r
+ r=JSONResponse({'ok':True});same_site,secure=cookie_settings();r.delete_cookie('electra_session',secure=secure,httponly=True,samesite=same_site)
+ if same_site=='none' and os.environ.get('ELECTRA_PARTITIONED_COOKIE')=='1':r.headers['set-cookie']+='; Partitioned'
+ return r
 @app.get('/api/me')
 def me(request:Request):
  u=auth(request);return {'user':public_user(u),'csrf':u['csrf']}

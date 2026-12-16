@@ -36,3 +36,9 @@ To restore: stop the service; preserve the current data directory; extract a tru
 ## Boundaries requiring business validation
 
 The product family, routing, machine names, dates, documents, tolerances and all seed figures are illustrative. The operational workflow is working software, but legal accounting, tax, payroll and production certification are not inferred from this prototype. New orders use the cabinet-family workflow and require explicit engineering readiness confirmation. Changes reviewed in the change register do not silently replace active manufacturing revision B.
+
+## Embedded Cloud preview
+
+Default deployments send `X-Frame-Options: DENY` and CSP `frame-ancestors 'none'`. A preview opened inside ChatGPT needs an explicit exception. Run `sh tools/run_cloud_preview.sh` for the authenticated Cloud preview. This permits only the configured ChatGPT hosts, omits the conflicting X-Frame-Options header, and uses Secure, HTTP-only, SameSite=None, Partitioned session cookies so authentication can work inside the cross-site frame. CSRF and same-origin write checks remain active. Ordinary deployments keep the default unless explicitly configured. Direct-tab access also works.
+
+Cloudflare Pages cannot run this Python/SQLite backend merely by importing its HTML files. A permanent Cloudflare-native deployment needs a compatible backend and durable storage (for example a Workers/D1 adaptation), or a separately hosted persistent Python server behind Cloudflare. The Cloud preview is temporary and owner-authenticated; it is not a permanent public deployment.
