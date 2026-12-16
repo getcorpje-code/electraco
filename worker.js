@@ -12,6 +12,7 @@ export class Electra extends Container {
     return result
   }
   async #serve(req) {
+    if (!this.container.running) await this.startAndWaitForPorts(3000, {instanceGetTimeoutMS:60000,portReadyTimeoutMS:20000,waitInterval:1000})
     const storage = this.ctx.storage
     const sql = storage.sql
     const internal = async (action,body) => {
