@@ -2,6 +2,8 @@
 
 A working operational ERP pilot for Electra Industries, using the reviewed V0.2 industrial interface. Python/FastAPI, SQLite, and a standalone browser UI. Seed records are illustrative.
 
+[Read the illustrated user guide](docs/Electra-V2-User-Guide.pdf) · [Architecture](docs/ARCHITECTURE.md) · [Design structure](docs/DESIGN.md) · [Validation](docs/VALIDATION.md)
+
 ## Run locally
 
 ```sh
@@ -63,3 +65,7 @@ docker compose up -d
 ```
 
 Use an HTTPS reverse proxy for a network deployment and set `ELECTRA_SECURE_COOKIE=1`. Keep a single app process for the current in-memory login rate limiter. Use the named volume for persistence. See the architecture guide for backups and restore. Publication of this source code is not deployment of a public service.
+
+## Rebuild the interface and guide
+
+Edit `ui/app.js`, `ui/styles.css` and `ui/drawing.svg`, then run `python tools/build_ui.py`. To regenerate the PDF, install the development Python dependencies and DejaVu Sans fonts, run the browser captures into `test-results/designs`, then run `python tools/build_guide.py`. The build needs no external design service.

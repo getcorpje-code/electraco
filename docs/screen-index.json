@@ -1,0 +1,222 @@
+[
+  {
+    "id": "overview",
+    "title": "Company overview",
+    "role": "Management",
+    "steps": [
+      "Review the selected order, outstanding balance and current exceptions. Use the order selector to change context.",
+      "Open the order or relevant department from an exception. Review the source record rather than relying on a headline number.",
+      "Export the order report when a reconciled quantity and receivables snapshot is needed."
+    ],
+    "result": "Management sees linked operating data and decisions; no invented company-wide trend is presented as live."
+  },
+  {
+    "id": "mywork",
+    "title": "My work",
+    "role": "All office roles",
+    "steps": [
+      "Open the task register. Add the task, accountable owner, due date and status.",
+      "Use Edit to record progress or mark a completed task Done. The role\u2019s quick links lead to permitted workspaces.",
+      "Review outstanding tasks during departmental handover. Operator problem reports create shift-lead tasks."
+    ],
+    "result": "Task changes persist in the working platform; the prototype stores them only in the current browser."
+  },
+  {
+    "id": "crm",
+    "title": "Customers and opportunities",
+    "role": "Sales / Management",
+    "steps": [
+      "Create a customer with contact, email and status; use search to filter existing records before adding another.",
+      "Switch to Opportunities and record the enquiry, customer, estimated value and commercial stage.",
+      "Edit the record as it progresses. A confirmed order is created separately with customer acceptance evidence."
+    ],
+    "result": "Master records and opportunities are editable and persistent. Campaigns and service cases remain distinct."
+  },
+  {
+    "id": "quotes",
+    "title": "Quotation amendment",
+    "role": "Sales / Management",
+    "steps": [
+      "Enter quantity, unit price and estimated cost. The editor recalculates totals and estimated margin while you type.",
+      "Save the amendment, inspect its document preview and request approval. Management approves it to send.",
+      "The accepted order remains unchanged. Customer acceptance and an approved order change are separate from approval-to-send."
+    ],
+    "result": "Draft R04 is preserved separately from the accepted R03 order; money and quantities have validation."
+  },
+  {
+    "id": "orders",
+    "title": "Order detail",
+    "role": "Authorized office roles",
+    "steps": [
+      "Select a sales order, then use Overview, Specifications, Materials, Production, Quality, Deliveries, Files or Activity.",
+      "Review the manufacturing progress and linked records. Financial information appears only for authorized commercial/finance roles.",
+      "Create a new accepted order from Commercial / Sales orders. It starts unreleased; Engineering must verify readiness."
+    ],
+    "result": "A central order record connects work without a repeated global tracker. The selector isolates each order\u2019s quantities and finances."
+  },
+  {
+    "id": "engineering",
+    "title": "Engineering release",
+    "role": "Engineering / Management",
+    "steps": [
+      "Review the specification, released drawing and material list. The SVG in this guide is an illustrative drawing.",
+      "For a new order, select Release manufacturing and record evidence confirming drawing, specification and material readiness.",
+      "Propose later revisions with reason and impact. Management reviews changes; this does not silently replace active revision B."
+    ],
+    "result": "New orders cannot record manufacturing output before explicit release. Authorized users can upload PDF/image documents through Files."
+  },
+  {
+    "id": "stock",
+    "title": "Inventory and movements",
+    "role": "Warehouse / Management",
+    "steps": [
+      "Check on-hand, reserved and available material, including units and location. Filter to find a material.",
+      "Receive up to the outstanding quantity on PO-0720. The material balance increases and the event is recorded.",
+      "Issue up to the available stock and remaining MO-3056 requirement. Negative stock and excess issues are rejected."
+    ],
+    "result": "The supplied replenishment scenario is working: 20 received minus 12 issued leaves 8 sheets available."
+  },
+  {
+    "id": "buying",
+    "title": "Purchasing and receiving",
+    "role": "Warehouse / Planner / Management",
+    "steps": [
+      "Review PO-0720, its approved 20-sheet quantity and received/remaining quantities.",
+      "Warehouse receives the purchase through the movement dialog. Partial receiving is supported within the PO limit.",
+      "Follow the demand link into Inventory. SO-1048\u2019s original material has already been issued; this PO replenishes stock."
+    ],
+    "result": "This release implements the supplied purchasing scenario, not a general supplier-bill or landed-cost engine."
+  },
+  {
+    "id": "planning",
+    "title": "Production schedule",
+    "role": "Planner / Management",
+    "steps": [
+      "Review the day timeline, work centres, maintenance window and operation readiness. Week view summarizes the workload.",
+      "Schedule a job assignment and publish the schedule. The assignment register records the selected centre and start time.",
+      "Record finishing and assembly completion. Each operation is limited to completed good quantities from its predecessor."
+    ],
+    "result": "The timeline is an illustrative plan; assignments, publication and production completion persist. Automatic scheduling optimization is not supplied."
+  },
+  {
+    "id": "operator",
+    "title": "Operator workstation",
+    "role": "Operator",
+    "steps": [
+      "Select a permitted job and read its drawing and work instructions. A new unreleased order cannot record output.",
+      "Pause or resume the operation. Record completed good units; the application rejects excess or invalid quantities.",
+      "Report machine, material or drawing problems to the shift lead. Completed welding quantities become available to finishing."
+    ],
+    "result": "A focused work surface with no customer prices, invoices, HR records or company sidebar. Server responses are filtered by role."
+  },
+  {
+    "id": "quality",
+    "title": "Final inspection and hold",
+    "role": "Quality / Management",
+    "steps": [
+      "Select an assembled batch. The ready quantity excludes previous releases and held units.",
+      "Record inspected quantity, measurements, finish and hardware checks. Sample dimensions must be within the stated tolerance to release.",
+      "Hold failed units. Reinspect held units after corrective work, then release accepted quantities."
+    ],
+    "result": "Held or uninspected goods cannot be dispatched. Demonstration tolerances must be validated by Electra."
+  },
+  {
+    "id": "maintenance",
+    "title": "Maintenance and machine availability",
+    "role": "Planner / Management",
+    "steps": [
+      "Create or edit a ticket with issue, machine, owner and status. Keep evidence in its intervention description.",
+      "After the physical verification procedure, return Press brake 01 to service with a repair/verification note.",
+      "Planning reflects the updated availability. Retain the event and maintenance record for later review."
+    ],
+    "result": "The pilot connects machine release to planning visibility; it does not control machinery or replace site safety procedures."
+  },
+  {
+    "id": "delivery",
+    "title": "Dispatch and delivery evidence",
+    "role": "Warehouse / Planner / Management",
+    "steps": [
+      "Check ordered, released, delivered and dispatchable quantities for the selected order.",
+      "Create a dispatch for no more than released quantities and record recipient or receipt evidence.",
+      "Partial dispatch leaves the remaining quantity open. Finance can invoice only the cumulative delivered value."
+    ],
+    "result": "Each new dispatch receives a recorded reference and evidence. Quality holds remain excluded."
+  },
+  {
+    "id": "finance",
+    "title": "Invoices and collections",
+    "role": "Finance / Management",
+    "steps": [
+      "Review issued invoices, applied deposit, payment allocations and remaining balance. Amounts are in USD cents internally.",
+      "Invoice delivered units. A repeated action cannot invoice the same delivered value again.",
+      "Apply a payment with a unique receipt reference. Duplicate references and amounts exceeding the open balance are rejected."
+    ],
+    "result": "Receivables reconcile across partial deliveries and receipts. This is an operational ledger, not statutory accounting."
+  },
+  {
+    "id": "people",
+    "title": "People and shifts",
+    "role": "HR / Management",
+    "steps": [
+      "Add employee, team, shift and attendance status. Search the register to find an existing employee.",
+      "Edit attendance or shift information using the controlled form. Preserve a clear team and status.",
+      "Review availability with the production lead. Personnel access is restricted; payroll is a separate integration."
+    ],
+    "result": "Employee and availability records persist. HR responses do not include order finances or customer master records."
+  },
+  {
+    "id": "growth",
+    "title": "Campaigns",
+    "role": "Sales / Management",
+    "steps": [
+      "Create a campaign with name, channel, owner and status.",
+      "Edit the campaign as activity progresses. Review the opportunity register to follow commercial handovers.",
+      "Mark completed campaigns appropriately. External advertising, email sending and attribution integrations are not connected."
+    ],
+    "result": "Campaigns have their own register rather than sharing a mixed campaign/service table."
+  },
+  {
+    "id": "service",
+    "title": "Customer service",
+    "role": "Sales / Management",
+    "steps": [
+      "Create a case with issue, customer, owner and status. Include the order reference and evidence in the description.",
+      "Use Investigating while work is ongoing. Record the resolution in the case text and update its status.",
+      "Close the case after the customer\u2019s issue has been addressed. Financial credits and returned goods require their own controlled workflow."
+    ],
+    "result": "A persistent, owned service register. Automated warranty policy and credit-note accounting are outside this release."
+  },
+  {
+    "id": "approvals",
+    "title": "Approvals and decisions",
+    "role": "Management",
+    "steps": [
+      "Review the commercial amendment, its current status and linked quotation.",
+      "Approve a pending quotation to send. Review engineering change impact and acknowledge the review.",
+      "Inspect activity history. Reviewed changes remain implementation-pending; the active manufacturing revision stays B."
+    ],
+    "result": "Decisions are recorded with actor and timestamp. This release uses role authority; monetary approval thresholds require configuration."
+  },
+  {
+    "id": "reports",
+    "title": "Reports and reconciliation",
+    "role": "Finance / Management",
+    "steps": [
+      "Review the selected order\u2019s completed, released, held and delivered quantities.",
+      "Compare invoiced amounts, deposit, additional receipts and outstanding balance to the source records.",
+      "Export the current order CSV. Define reporting scope and currency before comparing operational results."
+    ],
+    "result": "Reports derive from current records. Financial exports are restricted to permitted roles."
+  },
+  {
+    "id": "settings",
+    "title": "Settings and access",
+    "role": "Management",
+    "steps": [
+      "Create users with an initial password of at least 12 characters. Review accounts and disable access when required.",
+      "Review the server audit history. Users can change their own password; existing sessions are then revoked.",
+      "Download a database backup. Protect it and back up document files separately or use the full-system backup tool."
+    ],
+    "result": "Credentials and live data stay outside Git. The browser-local prototype has a clearly separate reset action."
+  }
+]

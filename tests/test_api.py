@@ -1,0 +1,97 @@
+import os,tempfile,unittest,json,sys,sqlite3
+from pathlib import Path
+TEST_DATA=tempfile.TemporaryDirectory();os.environ['ELECTRA_DATA_DIR']=TEST_DATA.name
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+import server
+from fastapi.testclient import TestClient
+PASS='Test-only-password-2026'
+class PlatformTests(unittest.TestCase):
+ @classmethod
+ def setUpClass(cls):
+  server.init()
+  with server.conn() as c:
+   for role in server.ROLES:server.create_user(c,('humanresources' if role=='HR' else role.lower()),role+' test',role,PASS)
+ def setUp(self):
+  with server.conn() as c:
+   c.execute('UPDATE state SET version=0,data=? WHERE id=1',(json.dumps(server.initial_store()),));c.execute('DELETE FROM documents')
+  self.client=TestClient(server.app);self.csrf='';self.order='SO-1048';self.login('Management')
+ def tearDown(self):self.client.close()
+ def login(self,role):
+  r=self.client.post('/api/login',json={'username':('humanresources' if role=='HR' else role.lower()),'password':PASS});self.assertEqual(r.status_code,200,r.text);self.csrf=r.json()['csrf'];return r
+ def state(self):
+  r=self.client.get('/api/state',params={'order':self.order});self.assertEqual(r.status_code,200,r.text);return r.json()['state']
+ def act(self,action,data=None,expected=200,version=None):
+  v=self.state()['version'] if version is None else version
+  r=self.client.post('/api/actions',json={'action':action,'data':data or {},'version':v,'order':self.order},headers={'X-CSRF-Token':self.csrf});self.assertEqual(r.status_code,expected,r.text);return r
+ def make_remaining(self):
+  self.act('output',{'qty':20});self.act('operation',{'operation':'finish','qty':20});self.act('operation',{'operation':'assemble','qty':20})
+ def inspect(self,qty=20,decision='release',expected=200,**extra):
+  return self.act('inspect',{'qty':qty,'decision':decision,'height':800,'width':600,'depth':250,'finish':True,'hardware':True,**extra},expected)
+ def test_unauthenticated_access(self):
+  with TestClient(server.app) as anon:
+   for p in ['/api/state','/api/users','/api/documents','/api/backup','/api/audit','/api/orders']:self.assertEqual(anon.get(p).status_code,401,p)
+ def test_csrf_and_origin(self):
+  v=self.state()['version'];p={'action':'output','data':{'qty':1},'version':v}
+  self.assertEqual(self.client.post('/api/actions',json=p).status_code,403)
+  self.assertEqual(self.client.post('/api/actions',json=p,headers={'X-CSRF-Token':self.csrf,'Origin':'https://other.example'}).status_code,403)
+ def test_operator_filters_and_authorization(self):
+  self.login('Operator');s=self.state()
+  for k in ['quote','records','invoiced','paid','deposit','payments','customer','price']:self.assertNotIn(k,s)
+  self.act('payment',{'amount':1,'ref':'ATTEMPT'},403);self.act('record',{'kind':'employees'},403)
+  self.assertEqual(self.client.get('/api/users').status_code,403)
+  self.act('output',{'qty':1});self.assertEqual(self.state()['welded'],31)
+ def test_role_specific_mutations(self):
+  self.login('Sales');self.act('output',{'qty':1},403);self.act('quote',{'qty':55,'price':'250.25','cost':'8000'});self.act('quote-request');self.act('approve-quote',expected=403)
+  self.login('Management');self.act('approve-quote');self.assertEqual(self.state()['quote']['status'],'Approved to send')
+ def test_end_to_end_and_idempotency(self):
+  self.make_remaining();self.inspect();self.act('dispatch',{'qty':20,'evidence':'Signed by receiving team'});self.act('invoice');self.act('invoice',expected=400)
+  self.act('payment',{'amount':'8400','ref':'BANK-42'});self.act('payment',{'amount':'1','ref':'bank-42'},400)
+  s=self.state();self.assertEqual((s['delivered'],s['released'],s['invoiced'],s['paid']),(50,50,1200000,840000));self.assertEqual(s['invoiced']-s['paid']-s['deposit'],0)
+ def test_operation_sequence_and_quantity_validation(self):
+  self.act('output',{'qty':21},400);self.act('output',{'qty':-1},400);self.act('output',{'qty':True},400);self.act('output',{'qty':'NaN'},400)
+  self.act('operation',{'operation':'finish','qty':1},400);self.act('output',{'qty':4});self.act('operation',{'operation':'assemble','qty':4},400)
+  self.assertEqual(self.state()['welded'],34)
+ def test_pause_prevents_output(self):
+  self.act('toggle-running');self.act('output',{'qty':1},400);self.act('toggle-running');self.act('output',{'qty':1})
+ def test_inspection_measurements_and_hold(self):
+  self.make_remaining();self.inspect(height=805,expected=400);self.inspect(finish=False,expected=400);self.inspect(decision='hold')
+  self.act('dispatch',{'qty':1,'evidence':'receipt'},400)
+  self.act('inspect-held',{'qty':20,'decision':'release','height':800,'width':600,'depth':250,'finish':True,'hardware':True});self.assertEqual(self.state()['held'],0)
+ def test_stock_receipt_issue_and_duplicate_prevention(self):
+  self.act('stock',{'movement':'issue','qty':1},400);self.act('stock',{'movement':'receive','qty':20});self.act('stock',{'movement':'receive','qty':1},400)
+  self.act('stock',{'movement':'issue','qty':13},400);self.act('stock',{'movement':'issue','qty':12});self.assertEqual(self.state()['steel'],8)
+ def test_optimistic_concurrency(self):
+  old=self.state()['version'];self.act('output',{'qty':1});self.act('output',{'qty':1},409,version=old);self.assertEqual(self.state()['welded'],31)
+ def test_receipt_values(self):
+  for amount in ['0','-1','1.001','NaN','Infinity','4000']:self.act('payment',{'amount':amount,'ref':'R1'},400)
+  self.act('payment',{'amount':1,'ref':'DEP-0088'},400)
+ def test_persistent_records_and_escaping_payload(self):
+  self.act('record',{'kind':'customers','name':'<img src=x onerror=alert(1)>','contact':'Buyer','email':'buyer@example.test','status':'Active'})
+  with server.conn() as c:s=server.get_state(c)
+  self.assertEqual(len(s['records']['customers']),2)
+  self.login('HR');s=self.state();self.assertIn('employees',s['records']);self.assertNotIn('customers',s['records']);self.assertNotIn('invoiced',s)
+ def test_new_order_release_and_isolation(self):
+  r=self.client.post('/api/orders',json={'customer':'Second customer','qty':5,'price':'100','acceptance':'PO-CUSTOMER-02'},headers={'X-CSRF-Token':self.csrf});self.assertEqual(r.status_code,200,r.text)
+  self.order=r.json()['id'];self.assertEqual(self.state()['ordered'],5);self.act('output',{'qty':1},400)
+  self.act('release-order',{'note':'Approved drawing and ready material','verified':True});self.act('output',{'qty':5});self.act('output',{'qty':1},400)
+  self.order='SO-1048';self.assertEqual(self.state()['welded'],30)
+ def test_technical_change_preserves_current_work(self):
+  self.act('change',{'revision':'C','reason':'Customer requested cutout'});self.act('approve-change',{'id':0});self.assertTrue(self.state()['technicalReleased']);self.assertEqual(self.state()['changes'][0]['status'],'Reviewed / implementation pending')
+ def test_users_and_disable(self):
+  p={'username':'temporary','name':'Temporary account','role':'Operator','password':PASS};r=self.client.post('/api/users',json=p,headers={'X-CSRF-Token':self.csrf});self.assertEqual(r.status_code,200,r.text)
+  users=self.client.get('/api/users').json()['users'];target=next(x for x in users if x['username']=='temporary')
+  r=self.client.post('/api/users/status',json={'id':target['id'],'active':False},headers={'X-CSRF-Token':self.csrf});self.assertEqual(r.status_code,200)
+  self.assertEqual(self.client.post('/api/login',json={'username':'temporary','password':PASS}).status_code,401)
+ def test_document_upload_download_and_permissions(self):
+  content=b'%PDF-1.4\n%test';r=self.client.post('/api/documents',content=content,headers={'X-CSRF-Token':self.csrf,'X-Filename':'drawing.pdf','Content-Type':'application/pdf'});self.assertEqual(r.status_code,200,r.text);docid=r.json()['id']
+  self.login('Operator');r=self.client.get('/api/documents/'+docid);self.assertEqual(r.content,content)
+  self.assertEqual(self.client.post('/api/documents',content=content,headers={'X-CSRF-Token':self.csrf,'Content-Type':'application/pdf'}).status_code,403)
+  self.login('Finance');self.assertEqual(self.client.get('/api/documents/'+docid).status_code,403)
+ def test_backup_restore_and_audit(self):
+  self.act('output',{'qty':2});r=self.client.get('/api/backup');self.assertEqual(r.status_code,200)
+  path=Path(TEST_DATA.name)/'restore.sqlite3';path.write_bytes(r.content)
+  with sqlite3.connect(path) as c:s=json.loads(c.execute('SELECT data FROM state WHERE id=1').fetchone()[0])
+  self.assertEqual(s['orders']['SO-1048']['welded'],32);self.assertTrue(any(a['action']=='output' for a in self.client.get('/api/audit').json()['audit']))
+ def test_bad_json(self):
+  r=self.client.post('/api/actions',content='not-json',headers={'X-CSRF-Token':self.csrf,'Content-Type':'application/json'});self.assertEqual(r.status_code,400)
+if __name__=='__main__':unittest.main()

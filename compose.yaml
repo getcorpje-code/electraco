@@ -1,0 +1,13 @@
+services:
+  electraco:
+    build: .
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      ELECTRA_DATA_DIR: /app/data
+      ELECTRA_SECURE_COOKIE: "${ELECTRA_SECURE_COOKIE:-0}"
+    volumes:
+      - electraco_data:/app/data
+    restart: unless-stopped
+volumes:
+  electraco_data:
