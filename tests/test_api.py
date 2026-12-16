@@ -110,4 +110,66 @@ class PlatformTests(unittest.TestCase):
    r=self.client.post('/api/login',json={'username':'management','password':PASS},headers={'Origin':'https://different.example'});self.assertEqual(r.status_code,403)
  def test_bad_json(self):
   r=self.client.post('/api/actions',content='not-json',headers={'X-CSRF-Token':self.csrf,'Content-Type':'application/json'});self.assertEqual(r.status_code,400)
+ def add_account(self,name,role='Sales'):
+  r=self.client.post('/api/users',json={'name':name,'username':name,'role':role,'password':PASS,'blank':True},headers={'X-CSRF-Token':self.csrf})
+  self.assertEqual(r.status_code,200,r.text)
+  uid=next(x['id'] for x in self.client.get('/api/users').json()['users'] if x['username']==name)
+  return '/api/users/'+uid+'/permissions'
+ def save_policy(self,url,grants,**options):
+  p=self.client.get(url).json()['policy'];p.update(grants=grants,**options)
+  r=self.client.post(url,json=p,headers={'X-CSRF-Token':self.csrf});self.assertEqual(r.status_code,200,r.text)
+  return p
+ def other_account(self,name):
+  c=TestClient(server.app)
+  r=c.post('/api/login',json={'username':name,'password':PASS});self.assertEqual(r.status_code,200)
+  c.headers.update({'X-CSRF-Token':r.json()['csrf']});self.addCleanup(c.close)
+  return c
+ def test_custom_rights_and_revocation(self):
+  url=self.add_account('limitedadmin','Management')
+  c=self.other_account('limitedadmin')
+  self.assertEqual(c.get('/api/orders').status_code,403)
+  self.assertEqual(c.post(url,json={}).status_code,403)
+  self.assertEqual(c.get('/api/backup').status_code,403)
+  old=self.save_policy(url,['operator','output','documents','reports'])
+  self.assertEqual(c.get('/api/me').status_code,401)
+  self.assertEqual(self.client.post(url,json=old,headers={'X-CSRF-Token':self.csrf}).status_code,409)
+  c=self.other_account('limitedadmin')
+  self.assertEqual(c.get('/api/export').status_code,403)
+  self.assertEqual(c.post('/api/actions',json={'version':0,'action':'output','data':{'qty':1}}).status_code,200)
+  self.assertEqual(c.post('/api/actions',json={'version':1,'action':'invoice'}).status_code,403)
+  self.save_policy(url,['operator','toggle-running','output'],scopes={'orders':'assigned'})
+  c=self.other_account('limitedadmin');self.assertEqual(c.get('/api/orders').json()['orders'],[])
+  self.assertNotIn('folded',c.get('/api/state').json()['state'])
+  self.assertEqual(c.post('/api/actions',json={'version':1,'action':'output','data':{'qty':1}}).status_code,403)
+  self.save_policy(url,['reports','export'],assigned=['orders:SO-1048'])
+  c=self.other_account('limitedadmin');self.assertEqual(c.get('/api/export').status_code,200)
+  self.assertNotIn('USD',c.get('/api/export').text)
+  self.assertTrue(any(x['action']=='permissions' for x in self.client.get('/api/audit').json()['audit']))
+ def test_restricted_records(self):
+  url=self.add_account('ownrecords');self.save_policy(url,['crm','crm.create','crm.edit','crm.delete'],scopes={'customers':'own'},department='Sales')
+  c=self.other_account('ownrecords')
+  def read():return c.get('/api/state').json()['state']['records']['customers']
+  self.assertFalse(read())
+  def change(**extra):
+   return c.post('/api/actions',json={'version':self.state()['version'],'action':'record','data':dict(kind='customers',name='New',contact='Team',status='Active',**extra)})
+  self.assertEqual(change(id='CUS-001').status_code,403)
+  self.assertEqual(change().status_code,200);self.assertEqual(len(read()),1)
+  uid=read()[0]['id']
+  url2=self.add_account('colleague')
+  self.save_policy(url2,['crm'],scopes={'customers':'department'},department='Sales')
+  peer=self.other_account('colleague');self.assertEqual(peer.get('/api/state').json()['state']['records']['customers'][0]['id'],uid)
+  self.assertEqual(change(id=uid,delete=True).status_code,200);self.assertFalse(read())
+ def test_protection_and_sensitive_fields(self):
+  url=self.add_account('pricecheck','Management')
+  self.save_policy(url,['orders','quotes','finance','prices','invoice','quote','settings','directory','deactivate'])
+  c=self.other_account('pricecheck');s=c.get('/api/state').json()['state']
+  self.assertIn('price',s);self.assertNotIn('cost',s['quote']);self.assertNotIn('payments',s)
+  self.assertEqual(c.post('/api/actions',json={'action':'invoice','version':0}).status_code,403)
+  self.assertEqual(c.get(url).status_code,403)
+  uid=self.client.get('/api/me').json()['user']['id']
+  self.assertEqual(c.post('/api/users/status',json={'id':uid,'active':False}).status_code,403)
+  self.assertEqual(c.post('/api/users/'+uid+'/profile',json={'password':PASS}).status_code,403)
+  d=self.client.get(url).json()['policy'];d['grants']=['unknown-access']
+  self.assertEqual(self.client.post(url,json=d,headers={'X-CSRF-Token':self.csrf}).status_code,400)
+
 if __name__=='__main__':unittest.main()

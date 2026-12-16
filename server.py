@@ -3,6 +3,7 @@ import argparse,base64,copy,hashlib,hmac,json,math,os,re,secrets,sqlite3,tempfil
 from datetime import datetime,timezone
 from decimal import Decimal,InvalidOperation
 from pathlib import Path
+import access as acl
 from fastapi import FastAPI,Request,HTTPException
 from fastapi.responses import JSONResponse,FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -45,6 +46,8 @@ def init():
  CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,at TEXT NOT NULL,user_id TEXT,action TEXT NOT NULL,detail TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS documents(id TEXT PRIMARY KEY,name TEXT NOT NULL,mime TEXT NOT NULL,path TEXT NOT NULL,order_ref TEXT NOT NULL,created_at TEXT NOT NULL,created_by TEXT NOT NULL);
  ''')
+  if 'policy' not in [r[1] for r in c.execute('PRAGMA table_info(users)')]:
+   c.execute("ALTER TABLE users ADD COLUMN policy TEXT NOT NULL DEFAULT ''")
   if 'account_type' not in [r[1] for r in c.execute('PRAGMA table_info(users)')]:
    c.execute("ALTER TABLE users ADD COLUMN account_type TEXT NOT NULL DEFAULT 'employee'")
    c.execute("UPDATE users SET account_type='superadmin' WHERE username='admin' AND role='Management'")
@@ -101,12 +104,23 @@ def event(s,user,action,detail,extra=None):
  e={'kind':action,'text':detail,'at':now(),'actor':user['name'],'orderRef':s.get('orderRef','SO-1048')};e.update(extra or {});s['events'].append(e)
 
 def apply(s,action,d,user):
- role=user['role']
  if action=='record':
   kind=d.get('kind');defs=SCHEMAS.get(kind)
   if not defs:raise ValueError('Unknown record type.')
-  if role not in RECORD_ROLES[kind]:raise PermissionError('This role cannot edit these records.')
- elif role not in RULES.get(action,set()):raise PermissionError('This role cannot perform that action.')
+  module=acl.RECORDS[kind]
+  verb='delete' if d.get('delete') else 'edit' if d.get('id') else 'create'
+  acl.require(user,module+'.'+verb)
+  if verb!='create':
+   row=next((r for r in s['records'][kind] if r['id']==d.get('id')),None)
+   acl.ensure(row is not None and acl.visible(user,kind,row))
+   if verb=='delete':
+    s['records'][kind].remove(row)
+    return kind+' removed: '+row['id']
+ elif action in RULES:
+  acl.require(user,'stock-move' if action=='stock' else action)
+  if action not in ('stock','service-machine'):acl.ensure(acl.order_access(user,s))
+  if action=='service-machine':acl.ensure(acl.visible(user,'maintenance',s['records']['maintenance'][0]))
+ else:raise PermissionError('Unknown action.')
  detail='Saved'
  if action=='quote':
   qty=positive_int(d.get('qty'),'Quantity');price=cents(d.get('price'));cost=d.get('cost')
@@ -176,7 +190,7 @@ def apply(s,action,d,user):
   job=text(d,'job','Job reference',80);centre=text(d,'centre','Work centre',80);start=text(d,'start','Start time',5)
   if centre not in ['Cutting','Folding','Finishing','Assembly']:raise ValueError('Invalid work centre.')
   if not re.fullmatch(r'([01]\d|2[0-3]):[0-5]\d',start):raise ValueError('Invalid start time.')
-  s['schedule'].append({'job':job,'centre':centre,'start':start});s['published']=False;detail='Job assignment added'
+  s['schedule'].append({'_order':s['orderRef'],'job':job,'centre':centre,'start':start});s['published']=False;detail='Job assignment added'
  elif action=='service-machine':
   note=text(d,'note','Repair and verification evidence');s['machineReady']=True;s['records']['maintenance'][0]['status']='Completed';detail='Press brake returned to service: '+note
  elif action=='change':
@@ -189,7 +203,7 @@ def apply(s,action,d,user):
   if int(d['id'])<0 or r['status']!='Pending review':raise ValueError('No pending change request.')
   r['status']='Reviewed / implementation pending';detail='Change reviewed; active manufacturing remains on B'
  elif action=='problem':
-  note=text(d,'note','Problem description');s['records']['tasks'].append({'id':'TASK-'+secrets.token_hex(4),'name':note,'owner':'Shift lead','due':'Today','status':'Open'});detail='Problem reported to shift lead'
+  note=text(d,'note','Problem description');s['records']['tasks'].append({**acl.owner(user),'id':'TASK-'+secrets.token_hex(4),'name':note,'owner':'Shift lead','due':'Today','status':'Open'});detail='Problem reported to shift lead'
  elif action=='record':
   fields,options=SCHEMAS[kind];record={}
   for k in fields:
@@ -202,22 +216,9 @@ def apply(s,action,d,user):
    target=next((r for r in records if r['id']==d['id']),None)
    if target is None:raise ValueError('Record not found.')
    target.update(record)
-  else:records.append({'id':kind[:3].upper()+'-'+secrets.token_hex(4),**record})
+  else:records.append({**acl.owner(user),'id':kind[:3].upper()+'-'+secrets.token_hex(4),**record})
   detail=kind.title()+' record saved'
  event(s,user,action,detail);return detail
-
-def filtered(s,role):
- v=copy.deepcopy(s)
- if role=='HR':return {'version':v['version'],'records':{k:r for k,r in v['records'].items() if k in ['tasks','employees']},'events':[]}
- if role=='Operator':return {k:v[k] for k in ['version','folded','finished','running','ordered','orderRef','technicalReleased']}
- v['records']={k:r for k,r in v['records'].items() if role in RECORD_ROLES[k]}
- if role not in ['Management','Sales']:v.pop('quote',None)
- if role not in ['Management','Finance']:
-  for key in ['invoiced','paid','deposit','payments']:v.pop(key,None)
- if role not in ['Management','Sales','Finance']:v.pop('price',None)
- allowed_events={a for a,roles in RULES.items() if role in roles}|{'dispatch','output','operation','inspect','inspect-held','change','problem'}
- v['events']=[e for e in v['events'] if e['kind'] in allowed_events]
- return v
 
 def frame_ancestors():
  configured=os.environ.get('ELECTRA_FRAME_ANCESTORS',"'none'").split()
@@ -268,7 +269,7 @@ def auth(request,write=False):
  if not r or not r['active'] or r['expires']<time.time():raise HTTPException(401,'Session expired; sign in again.')
  if write and not hmac.compare_digest(request.headers.get('X-CSRF-Token',''),r['csrf']):raise HTTPException(403,'Invalid request token. Reload and try again.')
  return dict(r)
-def public_user(u):return {k:u[k] for k in ['id','username','name','role','account_type']}
+def public_user(u):return {'grants':acl.policy(u)['grants'],**{k:u[k] for k in ['id','username','name','role','account_type']}}
 def store(c):return json.loads(c.execute('SELECT data FROM state WHERE id=1').fetchone()['data'])
 def get_state(c,ref='SO-1048'):
  root=store(c)
@@ -308,7 +309,7 @@ def me(request:Request):
 def read_state(request:Request):
  u=auth(request)
  with conn() as c:s=get_state(c,request.query_params.get('order','SO-1048'))
- return {'state':filtered(s,u['role'])}
+ return {'state':acl.project(s,u)}
 @app.post('/api/actions')
 async def actions(request:Request):
  u=auth(request,True);d=await body(request)
@@ -321,15 +322,22 @@ async def actions(request:Request):
   except (ValueError,TypeError,KeyError) as e:raise HTTPException(400,str(e))
   save_state(c,s)
   c.execute('INSERT INTO audit(at,user_id,action,detail) VALUES(?,?,?,?)',(now(),u['id'],d['action'],message))
- return {'state':filtered(s,u['role']),'message':message}
+ return {'state':acl.project(s,u),'message':message}
 @app.post('/api/users')
 async def users_create(request:Request):
  u=auth(request,True)
- if u['account_type']!='superadmin':raise HTTPException(403,'Super Admin access required.')
+ acl.require(u,'provision')
  d=await body(request)
  try:
   with conn() as c:
-   create_user(c,str(d.get('username','')),str(d.get('name','')),d.get('role'),str(d.get('password','')),'admin' if d.get('role')=='Management' else 'employee')
+   account=d.get('account_type','admin' if d.get('role')=='Management' else 'employee')
+   if account not in ('admin','employee'):raise ValueError('Select Admin or Employee.')
+   if not acl.superuser(u):acl.ensure(account=='employee' and d.get('role')!='Management')
+   create_user(c,str(d.get('username','')),str(d.get('name','')),d.get('role'),str(d.get('password','')),account)
+   row=c.execute('SELECT * FROM users WHERE username=?',(d['username'],)).fetchone()
+   config=acl.defaults(row)
+   config['grants']=[]
+   c.execute('UPDATE users SET policy=? WHERE id=?',(json.dumps(config),row['id']))
    c.execute('INSERT INTO audit(at,user_id,action,detail) VALUES(?,?,?,?)',(now(),u['id'],'user-created','Created account '+str(d.get('username'))))
  except ValueError as e:raise HTTPException(400,str(e))
  return {'ok':True}
@@ -337,18 +345,19 @@ async def users_create(request:Request):
 @app.get('/api/orders')
 def orders_list(request:Request):
  u=auth(request)
- if u['role']=='HR':raise HTTPException(403,'Order access restricted.')
+ acl.ensure(any(acl.can(u,k) for k in acl.ORDER_MODULES))
  with conn() as c:root=store(c)
  rows=[]
  for ref,o in root['orders'].items():
+  if not acl.order_access(u,o):continue
   row={'id':ref,'ordered':o['ordered'],'delivered':o['delivered'],'technicalReleased':o.get('technicalReleased',True)}
-  if u['role']!='Operator':row['customer']=o['customer']
+  if any(acl.can(u,k) for k in acl.ORDER_MODULES-{'operator','documents'}):row['customer']=o['customer']
   rows.append(row)
  return {'orders':rows}
 @app.post('/api/orders')
 async def orders_create(request:Request):
  u=auth(request,True)
- if u['role'] not in {'Management','Sales'}:raise HTTPException(403,'Sales access required.')
+ acl.require(u,'new-order')
  d=await body(request)
  try:qty=positive_int(d.get('qty'),'Quantity');price=cents(d.get('price'));customer=text(d,'customer','Customer',120);acceptance=text(d,'acceptance','Customer acceptance reference',200);due=str(d.get('due','')).strip()
  except ValueError as e:raise HTTPException(400,str(e))
@@ -360,7 +369,7 @@ async def orders_create(request:Request):
   while 'SO-'+str(n) in root['orders']:n+=1
   ref='SO-'+str(n);s=copy.deepcopy(root['orders']['SO-1048'])
   for key in ['folded','finished','assembled','released','held','delivered','invoiced','paid','deposit']:s[key]=0
-  s.update(orderRef=ref,customer=customer,due=due or 'Not set',ordered=qty,price=price,acceptance=acceptance,technicalReleased=False,running=True,events=[],payments=[],changes=[],quote={'qty':qty,'price':price/100,'cost':0,'status':'Draft'})
+  s.update(**acl.owner(u),orderRef=ref,customer=customer,due=due or 'Not set',ordered=qty,price=price,acceptance=acceptance,technicalReleased=False,running=True,events=[],payments=[],changes=[],quote={'qty':qty,'price':price/100,'cost':0,'status':'Draft'})
   root['orders'][ref]=s;root['version']+=1;c.execute('UPDATE state SET version=?,data=? WHERE id=1',(root['version'],json.dumps(root)))
   c.execute('INSERT INTO audit(at,user_id,action,detail) VALUES(?,?,?,?)',(now(),u['id'],'order-created',ref+' / '+customer))
  return {'id':ref}
@@ -368,9 +377,9 @@ async def orders_create(request:Request):
 @app.get('/api/users')
 def user_list(request:Request):
  u=auth(request)
- if u['account_type']!='superadmin':raise HTTPException(403,'Super Admin access required.')
+ acl.require(u,'directory')
  with conn() as c:rows=c.execute('SELECT id,username,name,role,account_type,active FROM users ORDER BY username').fetchall()
- return {'users':[dict(r) for r in rows]}
+ return {'users':[dict(r) for r in rows if acl.superuser(u) or r['account_type']=='employee']}
 @app.post('/api/password')
 async def password_change(request:Request):
  u=auth(request,True);d=await body(request);old=str(d.get('current',''));new=str(d.get('password',''))
@@ -383,31 +392,33 @@ async def password_change(request:Request):
 @app.post('/api/users/status')
 async def user_status(request:Request):
  u=auth(request,True)
- if u['account_type']!='superadmin':raise HTTPException(403,'Super Admin access required.')
+ acl.require(u,'deactivate')
  d=await body(request)
  if d.get('id')==u['id']:raise HTTPException(400,'You cannot disable your own account.')
  if not isinstance(d.get('active'),bool):raise HTTPException(400,'Active must be true or false.')
  with conn() as c:
-  if not c.execute('SELECT 1 FROM users WHERE id=?',(d.get('id'),)).fetchone():raise HTTPException(404,'Account not found.')
+  target_account(c,u,d.get('id'))
   c.execute('UPDATE users SET active=? WHERE id=?',(int(d['active']),d['id']));c.execute('DELETE FROM sessions WHERE user_id=?',(d['id'],))
-  c.execute('INSERT INTO audit(at,user_id,action,detail) VALUES(?,?,?,?)',(now(),u['id'],'user-status',json.dumps(d)))
+  c.execute('INSERT INTO audit(at,user_id,action,detail) VALUES(?,?,?,?)',(now(),u['id'],'user-status',json.dumps({'id':d['id'],'active':d['active']})))
  return {'ok':True}
 @app.get('/api/audit')
 def audit(request:Request):
  u=auth(request)
- if u['role']!='Management':raise HTTPException(403,'Management access required.')
+ acl.require(u,'audit')
  with conn() as c:r=c.execute('SELECT at,user_id,action,detail FROM audit ORDER BY id DESC LIMIT 300').fetchall()
  return {'audit':[dict(x) for x in r]}
 @app.get('/api/documents')
 def documents_list(request:Request):
  u=auth(request)
- if u['role'] not in DOC_ROLES:raise HTTPException(403,'Document access restricted.')
+ acl.require(u,'documents')
+ with conn() as c:acl.ensure(acl.order_access(u,get_state(c,request.query_params.get('order','SO-1048'))))
  with conn() as c:r=c.execute("SELECT id,name,mime,order_ref,created_at FROM documents WHERE order_ref=? ORDER BY created_at DESC",(request.query_params.get('order','SO-1048'),)).fetchall()
  return {'documents':[dict(x) for x in r]}
 @app.post('/api/documents')
 async def document_upload(request:Request):
  u=auth(request,True)
- if u['role'] not in {'Management','Engineering'}:raise HTTPException(403,'Engineering access required.')
+ acl.require(u,'upload-document')
+ with conn() as c:acl.ensure(acl.order_access(u,get_state(c,request.query_params.get('order','SO-1048'))))
  name=Path(request.headers.get('X-Filename','document')).name[:150];mime=request.headers.get('Content-Type','')
  raw=await request.body()
  if not raw or len(raw)>10*1024*1024:raise HTTPException(413,'File must be 1 byte to 10 MB.')
@@ -421,20 +432,89 @@ async def document_upload(request:Request):
 @app.get('/api/documents/{docid}')
 def document_download(docid:str,request:Request):
  u=auth(request)
- if u['role'] not in DOC_ROLES:raise HTTPException(403,'Document access restricted.')
+ acl.require(u,'documents')
+ with conn() as c:acl.ensure(acl.order_access(u,get_state(c,request.query_params.get('order','SO-1048'))))
  with conn() as c:r=c.execute('SELECT * FROM documents WHERE id=? AND order_ref=?',(docid,request.query_params.get('order','SO-1048'))).fetchone()
  if not r:raise HTTPException(404,'Document not found.')
  return FileResponse(DATA/'documents'/r['path'],media_type=r['mime'],filename=r['name'])
 @app.get('/api/backup')
 def backup(request:Request):
  u=auth(request)
- if u['role']!='Management':raise HTTPException(403,'Management access required.')
+ acl.require(u,'backup')
  fd,path=tempfile.mkstemp(suffix='.sqlite3');os.close(fd);os.chmod(path,0o600)
  with conn() as source,sqlite3.connect(path) as target:source.backup(target)
  return FileResponse(path,media_type='application/octet-stream',filename='electraco-backup.sqlite3',background=BackgroundTask(lambda:os.unlink(path)))
 @app.get('/')
 def index():return FileResponse(ROOT/'static'/'index.html')
 app.mount('/static',StaticFiles(directory=ROOT/'static'),name='static')
+def target_account(c,u,uid):
+ row=c.execute('SELECT * FROM users WHERE id=?',(uid,)).fetchone()
+ if not row:raise HTTPException(404,'Account not found.')
+ acl.ensure(uid!=u['id'] and not acl.superuser(row))
+ if not acl.superuser(u):
+  acl.ensure(row['account_type']=='employee' and not (set(acl.policy(row)['grants']) & acl.ADMIN))
+ return row
+
+@app.get('/api/users/{uid}/permissions')
+def permissions(uid:str,request:Request):
+ u=auth(request);acl.ensure(acl.superuser(u))
+ with conn() as c:
+  row=c.execute('SELECT * FROM users WHERE id=?',(uid,)).fetchone()
+  if not row:raise HTTPException(404,'Account not found.')
+  data=store(c)
+  records={k:[{'key':k+':'+r['id'],'label':r['id']+' · '+r['name']} for r in rows] for k,rows in data['records'].items()}
+  records['orders']=[{'key':'orders:'+ref,'label':ref+' · '+o['customer']} for ref,o in data['orders'].items()]
+  history=c.execute("SELECT at,user_id,action,detail FROM audit WHERE user_id=? OR (action IN ('permissions','profile','reset-password','user-status') AND instr(detail,?)>0) ORDER BY id DESC LIMIT 60",(uid,uid)).fetchall()
+ return {'policy':acl.policy(row),'defaults':acl.defaults(row),'modules':acl.GROUPS,'parents':acl.PARENT,'records':records,
+         'templates':{n:acl.template(n) for n in acl.TEMPLATES},'activity':[dict(h) for h in history]}
+
+@app.post('/api/users/{uid}/permissions')
+async def save_permissions(uid:str,request:Request):
+ u=auth(request,True);acl.ensure(acl.superuser(u));d=await body(request)
+ new=acl.validate(d)
+ with conn() as c:
+  c.execute('BEGIN IMMEDIATE');row=target_account(c,u,uid);old=acl.policy(row)
+  if row['account_type']!='admin' and acl.ADMIN.intersection(new['grants']):
+   raise HTTPException(400,'Administrative controls require an Admin account.')
+  if old['revision']!=d.get('revision'):raise HTTPException(409,'Permissions changed. Reopen this profile.')
+  new['revision']=old['revision']+1
+  c.execute('UPDATE users SET policy=? WHERE id=?',(json.dumps(new),uid))
+  c.execute('DELETE FROM sessions WHERE user_id=?',(uid,))
+  c.execute('INSERT INTO audit(at,user_id,action,detail) VALUES(?,?,?,?)',(now(),u['id'],'permissions',json.dumps(dict(id=uid,before=old,after=new))))
+ return {'ok':True}
+
+@app.post('/api/users/{uid}/profile')
+async def edit_profile(uid:str,request:Request):
+ u=auth(request,True);d=await body(request)
+ reset='password' in d;key='reset-password' if reset else 'profile';acl.require(u,key)
+ with conn() as c:
+  c.execute('BEGIN IMMEDIATE');row=target_account(c,u,uid)
+  if reset:
+   # Password reset gives control over the target, so delegation cannot elevate access.
+   if not acl.superuser(u):acl.ensure(not acl.policy(row)['grants'])
+   password=d['password']
+   if not isinstance(password,str) or not 12<=len(password)<=256:raise HTTPException(400,'Use 12–256 characters.')
+   salt=secrets.token_hex(16)
+   c.execute('UPDATE users SET password=?, salt=? WHERE id=?',(password_hash(password,salt),salt,uid))
+  else:
+   name=str(d.get('name','')).strip()
+   if not 1<=len(name)<=120:raise HTTPException(400,'Enter a display name.')
+   c.execute('UPDATE users SET name=? WHERE id=?',(name,uid))
+  c.execute('DELETE FROM sessions WHERE user_id=?',(uid,))
+  c.execute('INSERT INTO audit(at,user_id,action,detail) VALUES(?,?,?,?)',(now(),u['id'],key,json.dumps({'id':uid})))
+ return {'ok':True}
+
+@app.get('/api/export')
+def export_order(request:Request):
+ u=auth(request);acl.require(u,'export')
+ with conn() as c:s=get_state(c,request.query_params.get('order','SO-1048'))
+ acl.ensure(acl.order_access(u,s))
+ rows=[('Order',s['orderRef'])]+[(k.title(),s[k]) for k in ['ordered','folded','finished','assembled','released','held','delivered']]
+ if acl.can(u,'balances'):rows.extend([('Invoiced USD',s['invoiced']/100),('Balance USD',(s['invoiced']-s['deposit']-s['paid'])/100)])
+ from fastapi.responses import PlainTextResponse
+ return PlainTextResponse('Metric,Value\n'+''.join(f'{k},{v}\n' for k,v in rows),media_type='text/csv',headers={'Content-Disposition':f'attachment; filename="{s["orderRef"]}.csv"'})
+
+
 if __name__=='__main__':
  parser=argparse.ArgumentParser();parser.add_argument('--bootstrap',action='store_true');parser.add_argument('--credentials',default=str(ROOT.parent/'electra-credentials.txt'));parser.add_argument('--port',type=int,default=int(os.environ.get('PORT','3000')));args=parser.parse_args()
  if args.bootstrap:bootstrap(args.credentials)

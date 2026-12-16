@@ -38,9 +38,13 @@ The application stores data in `data/electraco.sqlite3` and uploaded documents i
 
 The pilot models the cabinet product family used in the design. The replenishment PO and future material demand are the supplied inventory scenario; purchasing is not yet a general supplier-bill/landed-cost engine. General ledger, statutory tax, payroll, bank feeds, external messages, full finite-capacity scheduling and machine control are **not implemented integrations**. Do not mistake the operational receivables ledger for a complete accounting package. Validate actual drawings, BOMs, tolerances, costing, roles, currency and approval policy with Electra before using real business data.
 
-## Role model
+## User permissions on the Getcorp container
 
-Management, Sales, Engineering, Planner, Warehouse, Quality, Operator, Finance and HR. Operators receive a separate workstation with no prices, financial records or company navigation. Interface roles are reinforced by API authorization. All order jobs are available to authorized production roles in this pilot; per-employee job assignment enforcement is a later scope item.
+From Settings, choose Create user. Choose Employee for business workflows or Admin for delegated administration. New accounts have no modules until the Super Admin opens Settings → Users → Open profile and saves permissions. Role defaults and the 13 presets are starting points. Applying a preset replaces the checked actions but preserves visibility settings. Disabling a module clears its actions. Save permissions commits both tabs, records the change in the audit log and invalidates the affected user's sessions. Stale saves are rejected. Only the Super Admin can grant access. Super Admin accounts are protected.
+
+Visibility supports all, own, assigned and department records. Orders use one scope across linked modules, documents and exports. The seven editable registers have independent scopes. All is the default scope for an enabled module. Explicitly select Assigned and tick individual records for limited access. Department matching uses the department at creation and requires an exact non-empty match. Older records without an owner or department must be assigned explicitly or viewed under All. Plant inventory and machine status are shared. Displaying both prices and costs lets a person calculate margin independently.
+
+The audit and backup grants expose company-wide information. Backups include credentials in hashed form and other sensitive data. Restrict these grants to trusted administrators. Delegated password reset only applies to employees without grants. Resetting a working account requires the Super Admin. Profile activity includes sign-ins, changes and recorded operations. The standalone HTML and alternate D1 deployment do not implement this server's access model.
 
 ## Design and tutorial
 
